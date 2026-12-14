@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>疲勞裂縫成長 Fatigue Crack Growth</title>
+<style>
+:root{--bg:#141017;--card:#211a26;--ink:#f7f0f5;--mut:#c3aec0;--acc:#ff8a5c;--acc2:#6be3ff;--line:#40304a}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:radial-gradient(900px 480px at 85% -10%,#4a2438,var(--bg));color:var(--ink)}
+.wrap{max-width:1180px;margin:auto;padding:20px 16px 40px}h1{font-size:clamp(26px,5vw,42px);margin:6px 0 4px}
+.sub{color:var(--mut);line-height:1.6}.grid{display:grid;grid-template-columns:1fr;gap:16px;margin-top:18px}
+@media(min-width:900px){.grid{grid-template-columns:350px 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}select,input,textarea{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:#171021;color:var(--ink);font-size:15px}
+textarea{min-height:74px;font-family:ui-monospace,monospace;font-size:13px}
+input[type=range]{padding:0;accent-color:var(--acc)}.val{color:var(--acc);font-weight:700}
+canvas{width:100%;height:360px;display:block;background:#120b18;border:1px solid var(--line);border-radius:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin-top:12px}
+.stat{background:#171021;border:1px solid var(--line);border-radius:12px;padding:10px}.stat b{display:block;font-size:17px;color:var(--acc2);word-break:break-all}.stat span{font-size:12px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--mut)}td:first-child,th:first-child{text-align:left}
+.scroll{overflow:auto;max-height:300px}.note{font-size:13px;color:var(--mut);line-height:1.7}
+footer{margin-top:22px;color:var(--mut);font-size:13px;line-height:1.7;border-top:1px solid var(--line);padding-top:14px}
+button{background:var(--acc);border:0;border-radius:10px;padding:9px 12px;font-weight:700;cursor:pointer;margin:8px 6px 0 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>⚡ 疲勞裂縫成長 <span style="color:var(--acc)">Fatigue Crack Growth</span></h1>
+<p class="sub">教學模型：Paris 定律 da/dN=C(ΔK)<sup>m</sup> 數值積分、應力強度幾何因子 Y(a/W)、載重歷程雨流（rainflow）計數，以及由初始裂縫到臨界裂縫的剩餘壽命預測。</p>
+</header>
+<div class="grid">
+<section class="card" aria-label="控制面板">
+<label for="geom">裂縫幾何（Y 因子）</label>
+<select id="geom">
+<option value="edge">邊緣裂縫 Edge crack（多項式 Y）</option>
+<option value="center">中央穿透裂縫 Center crack（sec 修正）</option>
+<option value="surface">半橢圓表面裂縫（示意近似）</option>
+<option value="infinite">無限平板 Y=1</option>
+</select>
+<label>板寬 W (mm) <span class="val" id="wVal"></span></label>
+<input type="range" id="W" min="20" max="300" step="5" value="100">
+<label>初始裂縫 a₀ (mm) <span class="val" id="a0Val"></span></label>
+<input type="range" id="a0" min="0.2" max="20" step="0.1" value="2">
+<label>應力範圍 Δσ (MPa) <span class="val" id="dsVal"></span></label>
+<input type="range" id="dsigma" min="20" max="400" step="5" value="120">
+<label>應力比 R=σ<sub>min</sub>/σ<sub>max</sub> <span class="val" id="rVal"></span></label>
+<input type="range" id="R" min="-0.5" max="0.8" step="0.05" value="0.1">
+<label>Paris 指數 m <span class="val" id="mVal"></span></label>
+<input type="range" id="mExp" min="1.5" max="5" step="0.1" value="3">
+<label>log₁₀C（C 單位 mm/cycle·(MPa√m)<sup>−m</sup>） <span class="val" id="cVal"></span></label>
+<input type="range" id="logC" min="-12" max="-6" step="0.05" value="-8.2">
+<label>門檻 ΔK<sub>th</sub> (MPa√m) <span class="val" id="kthVal"></span></label>
+<input type="range" id="kth" min="0" max="15" step="0.5" value="3">
+<label>斷裂韌性 K<sub>IC</sub> (MPa√m) <span class="val" id="kicVal"></span></label>
+<input type="range" id="kic" min="15" max="150" step="1" value="50">
+<label for="spectrum">載重譜（應力峰谷序列 MPa，逗號／空白分隔）</label>
+<textarea id="spectrum">0, 180, 20, 140, 60, 200, 0, 90, -40, 160, 30, 120, 0</textarea>
+<div>
+<button type="button" id="specA">範例：含巢狀小循環</button>
+<button type="button" id="specB">範例：隨機塊譜</button>
+</div>
+<p class="note">未含裂縫閉合、過載遲滯、環境／頻率效應、短裂縫與彈塑性修正；Paris 參數隨材料、R 與環境變化甚大，預設僅為鋼材量級示意。</p>
+</section>
+<main>
+<section class="card">
+<canvas id="chart" width="900" height="360" aria-label="裂縫長度對循環數曲線"></canvas>
+<div class="stats">
+<div class="stat"><b id="dkOut">–</b><span>初始 ΔK (MPa√m)</span></div>
+<div class="stat"><b id="rateOut">–</b><span>初始 da/dN (mm/cycle)</span></div>
+<div class="stat"><b id="acOut">–</b><span>臨界裂縫 a<sub>c</sub> (mm)</span></div>
+<div class="stat"><b id="lifeOut">–</b><span>等幅剩餘壽命 (cycles)</span></div>
+<div class="stat"><b id="blockOut">–</b><span>載重譜壽命 (blocks)</span></div>
+<div class="stat"><b id="yOut">–</b><span>初始 Y(a₀/W)</span></div>
+</div>
+<p class="note" id="verdict"></p>
+</section>
+<section class="card" style="margin-top:16px">
+<h2 style="margin-top:0">雨流計數結果（依應力範圍彙總）</h2>
+<div class="scroll"><table><thead><tr><th>Δσ 範圍 (MPa)</th><th>平均應力 (MPa)</th><th>計數</th><th>初始 ΔK</th><th>每塊 da 貢獻 (mm)</th></tr></thead>
+<tbody id="tbody"></tbody></table></div>
+<p class="note">雨流採三點法（ASTM E1049 精神）：封閉遲滯迴圈計為 1 個完整循環，殘餘路徑計為 0.5 循環。每塊裂縫增量為各循環 Paris 增量之和（線性累加示意，未含序列效應）。</p>
+</section>
+</main>
+</div>
+<footer><p><strong>免責聲明：</strong>本網站為非營利教育用途之教學模型／示意工具，壽命預測為近似估算，不構成結構安全、檢測週期或工程設計依據；實際評估請依適用規範（如 BS 7910、API 579）與專業工程師判斷。</p></footer>
+</div>
+<script>
+(function(){
+"use strict";
+function geometryFactor(type,aMm,Wmm,opts){
+ opts=opts||{};
+ var x=Wmm>0?aMm/Wmm:0;
+ if(type==="infinite")return 1;
+ if(type==="edge"){
+   var xx=Math.min(Math.max(x,0),0.9);
+   return 1.12-0.231*xx+10.55*xx*xx-21.72*Math.pow(xx,3)+30.39*Math.pow(xx,4);
+ }
+ if(type==="center"){
+   /* a = half crack length, W = plate width: Y=sqrt(sec(pi*a/W)) */
+   var xc=Math.min(Math.max(x,0),0.49);
+   return Math.sqrt(1/Math.cos(Math.PI*xc));
+ }
+ if(type==="surface"){
+   var ar=(opts.aspect===undefined?0.5:opts.aspect); /* a/c */
+   return 1.12/Math.sqrt(1+1.464*Math.pow(ar,1.65));
+ }
+ throw new Error("unknown geometry "+type);
+}
+function stressIntensity(Y,sigmaMPa,aMm){
+ return Y*sigmaMPa*Math.sqrt(Math.PI*aMm/1000); /* MPa sqrt(m) */
+}
+function parisRate(C,m,dK,kth){
+ kth=kth||0;
+ if(dK<=kth)return 0;
+ return C*Math.pow(dK,m); /* mm/cycle */
+}
+function criticalCrack(opts){
+ var sigmaMax=opts.sigmaMax,geom=opts.geom||"edge",W=opts.W||100,KIC=opts.KIC;
+ var aLo=1e-6,aHi=(geom==="center"?0.49*W:0.95*W);
+ function K(a){return stressIntensity(geometryFactor(geom,a,W,opts),sigmaMax,a);}
+ if(K(aHi)<KIC)return {ac:aHi,limitedByGeometry:true};
+ for(var i=0;i<80;i++){var mid=(aLo+aHi)/2;if(K(mid)<KIC)aLo=mid;else aHi=mid;}
+ return {ac:(aLo+aHi)/2,limitedByGeometry:false};
+}
+/* Constant-amplitude Paris integration a0 -> ac (midpoint rule in a). */
+function integrateLife(opts){
+ var a0=opts.a0,geom=opts.geom||"edge",W=opts.W||100;
+ var dSigma=opts.dSigma,C=opts.C,m=opts.m,kth=opts.kth||0;
+ var sigmaMax=(opts.sigmaMax!==undefined?opts.sigmaMax:dSigma/(1-(opts.R||0)));
+ var crit=criticalCrack({sigmaMax:sigmaMax,geom:geom,W:W,KIC:opts.KIC,aspect:opts.aspect});
+ var ac=(opts.ac!==undefined?opts.ac:crit.ac);
+ var curve=[{a:a0,N:0}];
+ if(ac<=a0)return {life:0,ac:ac,curve:curve,alreadyCritical:true,
+   limitedByGeometry:crit.limitedByGeometry};
+ var steps=opts.steps||800,da=(ac-a0)/steps,N=0;
+ for(var i=0;i<steps;i++){
+   var amid=a0+(i+0.5)*da;
+   var dK=stressIntensity(geometryFactor(geom,amid,W,opts),dSigma,amid);
+   var rate=parisRate(C,m,dK,kth);
+   if(rate<=0)return {life:Infinity,ac:ac,curve:curve,belowThreshold:true,
+     limitedByGeometry:crit.limitedByGeometry};
+   N+=da/rate;
+   if(i%20===19||i===steps-1)curve.push({a:a0+(i+1)*da,N:N});
+ }
+ return {life:N,ac:ac,curve:curve,belowThreshold:false,
+   limitedByGeometry:crit.limitedByGeometry};
+}
+function extractReversals(points){
+ var pts=[];
+ for(var i=0;i<points.length;i++){
+   var v=Number(points[i]);
+   if(!isFinite(v))continue;
+   if(pts.length&&pts[pts.length-1]===v)continue;
+   pts.push(v);
+ }
+ if(pts.length<3)return pts;
+ var out=[pts[0]];
+ for(var j=1;j<pts.length-1;j++){
+   var d1=pts[j]-pts[j-1],d2=pts[j+1]-pts[j];
+   if(d1*d2<0)out.push(pts[j]);
+ }
+ out.push(pts[pts.length-1]);
+ return out;
+}
+/* Three-point rainflow counting. Returns [{range,mean,count}]. */
+function rainflow(points){
+ var rev=extractReversals(points),stack=[],cycles=[];
+ function pushCycle(range,mean,count){
+   if(range>0)cycles.push({range:range,mean:mean,count:count});
+ }
+ for(var i=0;i<rev.length;i++){
+   stack.push(rev[i]);
+   while(stack.length>=3){
+     var n=stack.length;
+     var X=Math.abs(stack[n-1]-stack[n-2]);
+     var Y=Math.abs(stack[n-2]-stack[n-3]);
+     if(X<Y)break;
+     if(n===3){
+       pushCycle(Y,(stack[0]+stack[1])/2,0.5);
+       stack.shift();
+     }else{
+       pushCycle(Y,(stack[n-3]+stack[n-2])/2,1);
+       stack.splice(n-3,2);
+     }
+   }
+ }
+ for(var j=0;j+1<stack.length;j++)
+   pushCycle(Math.abs(stack[j+1]-stack[j]),(stack[j]+stack[j+1])/2,0.5);
+ return cycles;
+}
+function aggregateCycles(cycles){
+ var map={},order=[];
+ cycles.forEach(function(c){
+   var key=c.range.toFixed(6)+"|"+c.mean.toFixed(6);
+   if(!map[key]){map[key]={range:c.range,mean:c.mean,count:0};order.push(map[key]);}
+   map[key].count+=c.count;
+ });
+ return order.sort(function(x,y){return y.range-x.range;});
+}
+/* Crack advance per spectrum block at crack length a (mm/block). */
+function blockAdvance(cycles,aMm,opts){
+ var Y=geometryFactor(opts.geom||"edge",aMm,opts.W||100,opts),total=0;
+ cycles.forEach(function(c){
+   var dK=stressIntensity(Y,c.range,aMm);
+   total+=c.count*parisRate(opts.C,opts.m,dK,opts.kth||0);
+ });
+ return total;
+}
+function spectrumLife(cycles,opts){
+ var a0=opts.a0,geom=opts.geom||"edge",W=opts.W||100;
+ var sigmaMax=opts.sigmaMax;
+ var crit=criticalCrack({sigmaMax:sigmaMax,geom:geom,W:W,KIC:opts.KIC,aspect:opts.aspect});
+ var ac=(opts.ac!==undefined?opts.ac:crit.ac);
+ if(ac<=a0)return {blocks:0,ac:ac,alreadyCritical:true};
+ var steps=opts.steps||600,da=(ac-a0)/steps,blocks=0;
+ for(var i=0;i<steps;i++){
+   var amid=a0+(i+0.5)*da;
+   var adv=blockAdvance(cycles,amid,opts);
+   if(adv<=0)return {blocks:Infinity,ac:ac,belowThreshold:true};
+   blocks+=da/adv;
+ }
+ var perBlock=cycles.reduce(function(s,c){return s+c.count;},0);
+ return {blocks:blocks,ac:ac,cyclesPerBlock:perBlock,
+   equivalentCycles:blocks*perBlock,belowThreshold:false,
+   limitedByGeometry:crit.limitedByGeometry};
+}
+function parseSpectrum(text){
+ return String(text).split(/[\s,;]+/).filter(function(s){return s.length;})
+   .map(Number).filter(isFinite);
+}
+window.__app={geometryFactor:geometryFactor,stressIntensity:stressIntensity,
+ parisRate:parisRate,criticalCrack:criticalCrack,integrateLife:integrateLife,
+ extractReversals:extractReversals,rainflow:rainflow,aggregateCycles:aggregateCycles,
+ blockAdvance:blockAdvance,spectrumLife:spectrumLife,parseSpectrum:parseSpectrum};
+
+/* ---------- UI ---------- */
+function $(id){return document.getElementById(id);}
+function fmt(x,d){if(!isFinite(x))return "∞";return x.toFixed(d);}
+function fmtSci(x){
+ if(!isFinite(x))return "∞（門檻下不成長）";
+ if(x>=10000)return x.toExponential(3);
+ return x.toFixed(0);
+}
+function draw(result,a0){
+ var cv=$("chart");if(!cv||!cv.getContext)return;
+ var ctx=null;try{ctx=cv.getContext("2d");}catch(e){ctx=null;}
+ if(!ctx)return;
+ var W=cv.width,H=cv.height,padL=58,padR=18,padT=18,padB=44;
+ ctx.clearRect(0,0,W,H);
+ var curve=result.curve||[{a:a0,N:0}];
+ var life=isFinite(result.life)?result.life:(curve[curve.length-1].N||1);
+ var logMin=Math.log10(Math.max(life,10))-4,logMax=Math.log10(Math.max(life,10))+0.15;
+ var aMax=result.ac*1.05;
+ function X(N){return padL+(Math.log10(Math.max(N,Math.pow(10,logMin)))-logMin)/(logMax-logMin)*(W-padL-padR);}
+ function Y(a){return H-padB-a/aMax*(H-padT-padB);}
+ ctx.strokeStyle="#40304a";ctx.fillStyle="#c3aec0";ctx.font="12px system-ui";ctx.lineWidth=1;
+ for(var e=Math.ceil(logMin);e<=Math.floor(logMax);e++){
+   var N=Math.pow(10,e);
+   ctx.beginPath();ctx.moveTo(X(N),padT);ctx.lineTo(X(N),H-padB);ctx.stroke();
+   ctx.fillText("1e"+e,X(N)-14,H-padB+18);
+ }
+ for(var i=0;i<=5;i++){var a=aMax*i/5;
+   ctx.beginPath();ctx.moveTo(padL,Y(a));ctx.lineTo(W-padR,Y(a));ctx.stroke();
+   ctx.fillText(a.toFixed(1),padL-36,Y(a)+4);}
+ ctx.fillText("循環數 N（對數）",W/2-48,H-6);ctx.fillText("a (mm)",8,padT);
+ ctx.strokeStyle="#ff8a5c";ctx.setLineDash([6,5]);ctx.beginPath();
+ ctx.moveTo(padL,Y(result.ac));ctx.lineTo(W-padR,Y(result.ac));ctx.stroke();ctx.setLineDash([]);
+ ctx.fillStyle="#ff8a5c";ctx.fillText("a_c",W-padR-26,Y(result.ac)-6);
+ ctx.strokeStyle="#6be3ff";ctx.lineWidth=3;ctx.beginPath();
+ curve.forEach(function(pt,j){var x=X(Math.max(pt.N,Math.pow(10,logMin))),y=Y(pt.a);
+   if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+ ctx.stroke();
+}
+function render(){
+ var geom=$("geom").value,W=parseFloat($("W").value),a0=parseFloat($("a0").value);
+ var dSigma=parseFloat($("dsigma").value),R=parseFloat($("R").value);
+ var m=parseFloat($("mExp").value),C=Math.pow(10,parseFloat($("logC").value));
+ var kth=parseFloat($("kth").value),KIC=parseFloat($("kic").value);
+ $("wVal").textContent=W;$("a0Val").textContent=a0.toFixed(1);$("dsVal").textContent=dSigma;
+ $("rVal").textContent=R.toFixed(2);$("mVal").textContent=m.toFixed(1);
+ $("cVal").textContent=C.toExponential(2);$("kthVal").textContent=kth.toFixed(1);
+ $("kicVal").textContent=KIC;
+ var sigmaMax=dSigma/(1-R);
+ var Y0=geometryFactor(geom,a0,W);
+ var dK0=stressIntensity(Y0,dSigma,a0);
+ var result=integrateLife({a0:a0,geom:geom,W:W,dSigma:dSigma,R:R,C:C,m:m,kth:kth,KIC:KIC});
+ var spectrum=parseSpectrum($("spectrum").value);
+ var cycles=rainflow(spectrum);
+ var specMax=spectrum.length?Math.max.apply(null,spectrum):sigmaMax;
+ var specResult=spectrumLife(cycles,{a0:a0,geom:geom,W:W,C:C,m:m,kth:kth,KIC:KIC,
+   sigmaMax:Math.max(specMax,1)});
+ draw(result,a0);
+ $("dkOut").textContent=fmt(dK0,2);
+ $("rateOut").textContent=parisRate(C,m,dK0,kth).toExponential(2);
+ $("acOut").textContent=fmt(result.ac,2)+(result.limitedByGeometry?"*":"");
+ $("lifeOut").textContent=fmtSci(result.life);
+ $("blockOut").textContent=fmtSci(specResult.blocks);
+ $("yOut").textContent=fmt(Y0,3);
+ $("verdict").textContent=result.alreadyCritical?
+   "⚠️ 初始裂縫已達／超過臨界長度，模型預測立即快速斷裂。":
+   result.belowThreshold?
+   "初始 ΔK 低於門檻 ΔK_th，等幅載重下裂縫不成長（模型內壽命無限）；但載重譜中較大循環仍可能驅動成長。":
+   "等幅壽命約 "+fmtSci(result.life)+" cycles；載重譜每塊含 "+
+   fmt(specResult.cyclesPerBlock||0,1)+" 個等效循環，約 "+fmtSci(specResult.blocks)+
+   " blocks（≈"+fmtSci(specResult.equivalentCycles||Infinity)+" cycles）達臨界裂縫。"+
+   (result.limitedByGeometry?" *a_c 受幾何上限限制（K 尚未達 K_IC）。":"");
+ var tb=$("tbody");tb.innerHTML="";
+ aggregateCycles(cycles).forEach(function(c){
+   var dK=stressIntensity(Y0,c.range,a0);
+   var adv=c.count*parisRate(C,m,dK,kth);
+   var tr=document.createElement("tr");
+   tr.innerHTML="<td>"+c.range.toFixed(1)+"</td><td>"+c.mean.toFixed(1)+"</td><td>"+
+     c.count.toFixed(1)+"</td><td>"+dK.toFixed(2)+"</td><td>"+adv.toExponential(2)+"</td>";
+   tb.appendChild(tr);
+ });
+ if(!cycles.length)tb.innerHTML="<tr><td colspan='5'>無有效循環（請輸入至少兩個不同應力值）</td></tr>";
+}
+["geom","W","a0","dsigma","R","mExp","logC","kth","kic","spectrum"].forEach(function(id){
+ $(id).addEventListener("input",render);$(id).addEventListener("change",render);
+});
+$("specA").addEventListener("click",function(){
+ $("spectrum").value="0, 10, 5, 8, 0, 180, 40, 150, 70, 110, 20, 0";render();
+});
+$("specB").addEventListener("click",function(){
+ var vals=[0],seed=42;
+ for(var i=0;i<24;i++){seed=(seed*1103515245+12345)%2147483648;
+   vals.push(Math.round((seed/2147483648)*220-30));}
+ vals.push(0);$("spectrum").value=vals.join(", ");render();
+});
+render();
+})();
+</script>
+</body>
+</html>
